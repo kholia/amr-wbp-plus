@@ -20,6 +20,8 @@ Fixed-point implementation -> http://www.3gpp.org/ftp/Specs/archive/26_series/26
 
 3GPP file format -> http://www.3gpp.org/ftp/Specs/archive/26_series/26.412
 
+Test suite -> https://www.3gpp.org/ftp/Specs/archive/26_series/26.274
+
 I would love to port this to FFmpeg (assuming no licensing issues...) - looking
 for FFmpeg mentors!
 
@@ -143,6 +145,9 @@ interoperability check when those tools are installed. Pass `--bin-dir`
 to test binaries in a different directory or `--baseline-dir` to compare raw output byte-for-byte
 with an earlier build. Pass `--ffmpeg-amrwbplus /path/to/ffmpeg` to compare
 the external wrapper's decoded PCM with the native decoder on the raw and 3GP fixtures.
+
+See [3GPP TS 26.274 decoder tests](tests/TS26274.md) to run the official AMR-WB
+vectors and AMR-WB+ objective comparisons from a local `26274-j00.zip`.
 
 See [Windows and native decoder arithmetic](#windows-and-native-decoder-arithmetic)
 for the PCM comparison on the FFmpeg fixture.
