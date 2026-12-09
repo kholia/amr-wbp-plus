@@ -39,6 +39,16 @@ static void usage( char *argv )
 	fprintf( stderr, "-cf     configuration file\n" );
 	fprintf( stderr, "\n" );
 }
+
+static void write_3gp_sample( EncoderConfig conf, void *serial, int length )
+{
+	int err = WriteSamplesAMRWBPlus( conf, serial, length );
+	if( err ) {
+		fprintf( stderr, "Error writing 3GP sample (%d).\n", err );
+		exit( EXIT_FAILURE );
+	}
+}
+
 float get_bitrate( EncoderConfig *conf )
 {
 	if( conf->fscale != 0 ) {
@@ -569,13 +579,11 @@ void main( int argc, char *argv[] )
 	}
 
 	if( conf.FileFormat == F3GP ) {
+		int err = conf.bc ? Create3GPAMRWB() : Create3GPAMRWBPlus();
 		strcpy( FileFormatType, "3gp File Format" );
-		if( conf.bc == 1 ) {
-			/* create backward compatible file */
-			Create3GPAMRWB();
-		}
-		else {
-			Create3GPAMRWBPlus();
+		if( err ) {
+			fprintf( stderr, "Error creating 3GP movie (%d).\n", err );
+			exit( EXIT_FAILURE );
 		}
 	}
 	else /* raw data */
@@ -789,7 +797,7 @@ void main( int argc, char *argv[] )
 			old_st_mode = conf.st_mode;
 
 			if( conf.FileFormat == F3GP ) {
-				WriteSamplesAMRWBPlus( conf, serial, nb_bits );
+				write_3gp_sample( conf, serial, nb_bits );
 			}
 			else {
 				for( i = 0; i < 4; i++ ) {
@@ -803,7 +811,7 @@ void main( int argc, char *argv[] )
 				moveAndRound( &channel_right[i * 320], speech16, 320 );
 				serial_size = (short)E_IF_encode( stAmrwbEnc, (Word16)conf.mode, speech16, serialAmrwb, conf.allow_dtx );
 				if( conf.FileFormat == F3GP ) {
-					WriteSamplesAMRWBPlus( conf, serialAmrwb, serial_size );
+					write_3gp_sample( conf, serialAmrwb, serial_size );
 				}
 				else {
 					WriteHeader( conf, (short)serial_size, (short)i, f_serial );
@@ -821,7 +829,11 @@ void main( int argc, char *argv[] )
 	}
 
 	if( conf.FileFormat == F3GP ) {
-		Close3GP( output_filename );
+		int err = Close3GP( output_filename );
+		if( err ) {
+			fprintf( stderr, "Error writing 3GP file %s (%d).\n", output_filename, err );
+			exit( EXIT_FAILURE );
+		}
 	}
 	else {
 		fclose( f_serial );

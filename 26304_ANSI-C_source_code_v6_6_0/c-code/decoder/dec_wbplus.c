@@ -267,8 +267,11 @@ void main( int argc, char *argv[] )
 	parsecmdline( argc, argv, &input_filename, &output_filename, &fer_filename, &conf );
 
 	if( conf.FileFormat == F3GP ) {
-		// Open3GP(input_filename, 0, &conf); // old
-		Open3GP( &tfi, bfi, input_filename, 0, &conf );
+		int err = Open3GP( &tfi, bfi, input_filename, 0, &conf );
+		if( err ) {
+			fprintf( stderr, "Error opening 3GP file %s (%d).\n", input_filename, err );
+			exit( EXIT_FAILURE );
+		}
 	}
 	else {
 		if( ( f_serial = fopen( input_filename, "rb" ) ) == NULL ) {

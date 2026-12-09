@@ -4,161 +4,120 @@
 #include <stdlib.h>
 #include <string.h>
 
-#define VENDOR 'eric'        // 4 character vendor code "ERA/T"
-#define FILETYPE_3GP6 '3gp6' // 3GPP Release 6
-#define FILETYPE_3GP5                                                             \
-	'3gp5' // 3GPP Release 5 (used as compatibe brand with Rel 5 when text is not \
-	       // used)
-#define FILETYPE_3GP4                                                             \
-	'3gp4' // 3GPP Release 4 (used as compatibe brand with Rel 5 when text is not \
-	       // used)
-
-#define FILETYPE_VERSION 256 // x*256+y in Release Z.x.y of 3GPP TS 26.234
-
-#define FRAMES_PER_SAMPLE \
-	1                                 // Use -1 if we want only 1 sample containing all frames
+#define VENDOR MP4_FOUR_CHAR_CODE( 'e', 'r', 'i', 'c' )
+#define FILETYPE_VERSION 256
 #define MAX_FRAME_SIZE ( 2 + 4 * 80 ) // Operation code 47
 
-// Recovered
+// Track types returned by FindWBPlusTrack.
 #define MP4NewTrackIsAWB 0x10
 #define MP4NewTrackIsAMRWP 0x200
 
-// the TS ticks
-static int TsTicks[13] = { 2880, 2560, 2304, 2160, 1920, 1728, 1536, 1440, 1280, 1152, 1080, 1024, 960 };
+static const u32 TsTicks[] = { 2880, 2560, 2304, 2160, 1920, 1728, 1536, 1440, 1280, 1152, 1080, 1024, 960 };
+extern const UWord8 block_size[];
 
-static unsigned char block_size[16] = { 18, 23, 33, 37, 41, 47, 51, 59, 61, 6, 6, 0, 0, 0, 1, 1 };
-// These can be put on some state
+static MP4Handle SampleDataHandle;
+static MP4Handle SampleSizeHandle;
+static MP4Handle SampleDurationHandle;
+static MP4Movie  moov;
+static MP4Track  trak;
+static MP4Media  media;
 
-static int TotalSampleSize = 0;
-static int NumberOfFrames = 0;
-static int SampleSize = 0;
-static int NumberOfSamples = 0;
-
-static MP4Handle SampleDataHandle = NULL;
-static MP4Handle SampleSizeHandle = NULL;
-static MP4Handle SampleDurationHandle = NULL;
-
-static MP4Handle AMRWPEntryHandle = NULL;
-static MP4Handle DecSpecInfoHandle = NULL;
-
-static MP4Movie moov = NULL;
-static MP4Track trak = NULL;
-static MP4Media media = NULL;
-static u32      SampleDuration;
-//
-
-// decoder reader buffer
+static u32            SampleSize;
 static unsigned char *pSampleData;
-
 static MP4TrackReader Reader;
 static int            isAMRWBFileFormat;
-//
+
+static void Dispose3GPWriter( void )
+{
+	if( SampleDataHandle )
+		MP4DisposeHandle( SampleDataHandle );
+	if( SampleSizeHandle )
+		MP4DisposeHandle( SampleSizeHandle );
+	if( SampleDurationHandle )
+		MP4DisposeHandle( SampleDurationHandle );
+	if( moov )
+		MP4DisposeMovie( moov );
+
+	SampleDataHandle = NULL;
+	SampleSizeHandle = NULL;
+	SampleDurationHandle = NULL;
+	moov = NULL;
+	trak = NULL;
+	media = NULL;
+}
+
+static MP4Err Create3GP( int isAMRWB )
+{
+	MP4Handle sampleEntry = NULL;
+	u32       timeScale = isAMRWB ? 16000 : 72000;
+	MP4Err    err;
+
+	err = New3GPPMovie( &moov, 6 );
+	if( err )
+		goto bail;
+	err = ISOSetMovieBrand( moov, ISO3GP6Brand, FILETYPE_VERSION );
+	if( err )
+		goto bail;
+	if( isAMRWB ) {
+		err = ISOSetMovieCompatibleBrand( moov, ISO3GP5Brand );
+		if( err )
+			goto bail;
+		err = ISOSetMovieCompatibleBrand( moov, ISO3GP4Brand );
+		if( err )
+			goto bail;
+	}
+
+	err = MP4NewMovieTrack( moov, MP4NewTrackIsAudio, &trak );
+	if( err )
+		goto bail;
+	err = MP4NewTrackMedia( trak, &media, MP4AudioHandlerType, timeScale, NULL );
+	if( err )
+		goto bail;
+	err = MP4BeginMediaEdits( media );
+	if( err )
+		goto bail;
+	err = MP4SetMediaLanguage( media, "und" );
+	if( err )
+		goto bail;
+
+	err = MP4NewHandle( 0, &sampleEntry );
+	if( err )
+		goto bail;
+	if( isAMRWB )
+		err = ISONewAMRSampleDescription( trak, sampleEntry, 1, 1, VENDOR, 0, 0x01ff, 0, 1 );
+	else
+		err = ISONewAMRWPSampleDescription( trak, sampleEntry, 1, VENDOR, 0 );
+	if( err )
+		goto bail;
+	// Install the sample description before appending samples.
+	err = MP4AddMediaSamples( media, NULL, 0, NULL, NULL, sampleEntry, NULL, NULL );
+	if( err )
+		goto bail;
+
+	err = MP4NewHandle( 0, &SampleDataHandle );
+	if( err )
+		goto bail;
+	err = MP4NewHandle( sizeof( u32 ), &SampleSizeHandle );
+	if( err )
+		goto bail;
+	err = MP4NewHandle( sizeof( u32 ), &SampleDurationHandle );
+
+bail:
+	if( sampleEntry )
+		MP4DisposeHandle( sampleEntry );
+	if( err )
+		Dispose3GPWriter();
+	return err;
+}
+
 MP4Err Create3GPAMRWBPlus( void )
 {
-
-	/* for the 3gp File Format*/
-
-	MP4Err err;
-
-	u32 TimeScale = 72000; /* which is the same as teh RTP payload format*/
-	u32 objectTypeIndication = 0;
-	u32 streamType = 0;
-	u32 decoderBufferSize = 0;
-	u32 maxBitrate = 0;
-	u32 avgBitrate = 0;
-
-	// err = MP4NewMovieWithoutIODS( &moov);
-	err = ISOSetMovieBrand( moov, FILETYPE_3GP6, FILETYPE_VERSION );
-
-	//   if (!IsExtension)
-	//      err = ISOSetMovieCompatibleBrand(moov, FILETYPE_3GP5);
-
-	/* Create new AMR track & media container, start media editing */
-	err = MP4NewMovieTrack( moov, MP4NewTrackIsAMRWP, &trak );
-	err = MP4NewTrackMedia( trak, &media, MP4AudioHandlerType, TimeScale, NULL );
-	err = MP4BeginMediaEdits( media );
-
-	// The following parameters are not used for AWB, set to zero.
-
-	err = MP4SetMediaLanguage( media, "und" );
-
-	err = MP4NewHandle( 2 * 4, &DecSpecInfoHandle );
-
-	// setHandle32( DecSpecInfoHandle, VENDOR, 0);              //vendor
-	// setHandle32( DecSpecInfoHandle, 0, 4);                   //decoder version
-
-	err = MP4NewHandle( 0, &AMRWPEntryHandle );
-
-	err = MP4NewSampleDescription( trak, AMRWPEntryHandle, 1, 0, 0, 0, 0, 0, DecSpecInfoHandle );
-
-	// Create handles .....
-
-	// Sample  Duration
-	err = MP4NewHandle( 0, &SampleDurationHandle );
-
-	SampleDuration = 0;
-	// Sample Data
-	err = MP4NewHandle( 0, &SampleDataHandle );
-	// Sample Size
-	err = MP4NewHandle( 0, &SampleSizeHandle );
-
-	return ( err );
+	return Create3GP( 0 );
 }
 
 MP4Err Create3GPAMRWB( void )
 {
-
-	/* for the 3gp File Format*/
-
-	MP4Err err;
-
-	u32 TimeScale = 16000; /* which is the same as teh RTP payload format*/
-	u32 objectTypeIndication = 0;
-	u32 streamType = 0;
-	u32 decoderBufferSize = 0;
-	u32 maxBitrate = 0;
-	u32 avgBitrate = 0;
-
-	// err = MP4NewMovieWithoutIODS(&moov);
-	err = ISOSetMovieBrand( moov, FILETYPE_3GP6, FILETYPE_VERSION );
-
-	//   if (!IsExtension)
-	err = ISOSetMovieCompatibleBrand( moov, FILETYPE_3GP5 );
-	err = ISOSetMovieCompatibleBrand( moov, FILETYPE_3GP4 );
-	/* Create new AMR-WB track & media container, start media editing */
-	err = MP4NewMovieTrack( moov, MP4NewTrackIsAWB, &trak );
-	err = MP4NewTrackMedia( trak, &media, MP4AudioHandlerType, TimeScale, NULL );
-	err = MP4BeginMediaEdits( media );
-
-	// The following parameters are not used for AWB, set to zero.
-
-	err = MP4SetMediaLanguage( media, "und" );
-
-	err = MP4NewHandle( 5 * 4, &DecSpecInfoHandle );
-
-	// setHandle32( DecSpecInfoHandle, VENDOR, 0);              //vendor
-	// setHandle32( DecSpecInfoHandle, 0, 4);                   //decoder version
-
-	// setHandle32(DecSpecInfoHandle, 0x1f, 8); // mode set: default 0x1f (all
-	// modes) setHandle32(DecSpecInfoHandle, 0, 12);   // mode change period
-	// setHandle32(DecSpecInfoHandle, 1, 16);   // frames per sample
-
-	err = MP4NewHandle( 0, &AMRWPEntryHandle );
-
-	err = MP4NewSampleDescription( trak, AMRWPEntryHandle, 1, 0, 0, 0, 0, 0, DecSpecInfoHandle );
-
-	// Create handles .....
-
-	// Sample  Duration
-	err = MP4NewHandle( 0, &SampleDurationHandle );
-
-	SampleDuration = 0;
-	// Sample Data
-	err = MP4NewHandle( 0, &SampleDataHandle );
-	// Sample Size
-	err = MP4NewHandle( 0, &SampleSizeHandle );
-
-	return ( err );
+	return Create3GP( 1 );
 }
 
 void FormatSuperFrame( EncoderConfig conf, short *Serial, int length, unsigned char *Frame, int *FrameSize )
@@ -222,189 +181,82 @@ void FormatAMRWBFrame( unsigned char *serial, short length, unsigned char *Frame
 	}
 }
 
-MP4Err AddSamplesAMRWBPLUS( EncoderConfig conf, short *Serial, int length )
+MP4Err WriteSamplesAMRWBPlus( EncoderConfig conf, void *serial, int length )
 {
-	unsigned char Frame[MAX_FRAME_SIZE];
-	int           FrameSize;
-
-	unsigned char *p;
-
+	unsigned char frame[MAX_FRAME_SIZE];
+	int           frameSize;
+	u32           duration;
 	MP4Err        err;
-	unsigned char wb_mode;
 
-	int i;
-
-	if( conf.extension == 1 ) { /* wb+ modes */
-		FormatSuperFrame( conf, Serial, length, Frame, &FrameSize );
+	if( conf.extension ) {
+		int fscaleIndex = conf.fscale_index;
+		if( conf.bc || length <= 0 || length > ( MAX_FRAME_SIZE - 2 ) * 8 ||
+		    length % 32 != 0 || fscaleIndex < 0 ||
+		    fscaleIndex > (int)( sizeof( TsTicks ) / sizeof( TsTicks[0] ) ) ) {
+			err = MP4BadParamErr;
+			goto bail;
+		}
+		// Characterized modes can use an implicit 25.6 kHz internal rate.
+		if( fscaleIndex == 0 )
+			fscaleIndex = 8;
+		duration = 4 * TsTicks[fscaleIndex - 1];
+		FormatSuperFrame( conf, serial, length, frame, &frameSize );
 	}
 	else {
-		/* wb modes */
+		if( length <= 0 || length > MAX_FRAME_SIZE - !conf.bc ) {
+			err = MP4BadParamErr;
+			goto bail;
+		}
 #ifdef IF2
-		FormatAMRWBFrame( Serial, length, Frame + 1, &FrameSize );
+		FormatAMRWBFrame( serial, length, frame + !conf.bc, &frameSize );
 #else
-		FrameSize = length;
-		p = (unsigned char *)Serial;
-		for( i = 0; i < length; i++ )
-			Frame[i + 1] = p[i];
+		frameSize = length;
+		memcpy( frame + !conf.bc, serial, frameSize );
 #endif
-
-		wb_mode = Frame[1] >> 3;
-		Frame[0] = wb_mode;
-		Frame[1] = 0;
-		FrameSize++;
+		if( conf.bc ) {
+			duration = 320;
+		}
+		else {
+			frame[0] = frame[1] >> 3;
+			frame[1] = 0;
+			frameSize++;
+			duration = 1440;
+		}
 	}
 
-	// Increment the SampleDataHandle Size
-	err = MP4GetHandleSize( SampleDataHandle, &TotalSampleSize );
-	err = MP4SetHandleSize( SampleDataHandle, TotalSampleSize + FrameSize );
+	err = MP4SetHandleSize( SampleDataHandle, frameSize );
+	if( err )
+		goto bail;
+	memcpy( *SampleDataHandle, frame, frameSize );
+	*(u32 *)*SampleSizeHandle = frameSize;
+	*(u32 *)*SampleDurationHandle = duration;
+	err = MP4AddMediaSamples( media, SampleDataHandle, 1, SampleDurationHandle, SampleSizeHandle, NULL, NULL, NULL );
 
-	// Increment the sample duration
-
-	if( conf.extension == 1 ) {
-		SampleDuration = SampleDuration + 4 * TsTicks[conf.fscale_index - 1];
-	}
-	else {
-		SampleDuration = SampleDuration + 1440;
-	}
-
-	// Append Data
-	p = (u8 *)*SampleDataHandle;
-	p += TotalSampleSize;
-	for( i = 0; i < FrameSize; i++ )
-		*p++ = Frame[i];
-
-	// Increment the number of frames counter
-	NumberOfFrames = NumberOfFrames + 1;
-	SampleSize = SampleSize + FrameSize;
-	// Check if we have enough frames stored
-	if( NumberOfFrames == FRAMES_PER_SAMPLE ) {
-		NumberOfSamples = NumberOfSamples + 1;
-		// Resize the samples table
-		err = MP4SetHandleSize( SampleSizeHandle, NumberOfSamples * sizeof( u32 ) );
-		// setHandle32(SampleSizeHandle, SampleSize,
-		// (NumberOfSamples-1)*sizeof(u32));
-		// Resize the sample duration handle
-		err = MP4SetHandleSize( SampleDurationHandle, NumberOfSamples * sizeof( u32 ) );
-		// setHandle32(SampleDurationHandle, SampleDuration,
-		// (NumberOfSamples-1)*sizeof(u32));
-
-		SampleSize = 0;
-		SampleDuration = 0;
-		NumberOfFrames = 0;
-	}
-	return ( err );
+bail:
+	if( err )
+		Dispose3GPWriter();
+	return err;
 }
 
-MP4Err AddSamplesAMRWB( EncoderConfig conf, unsigned char *Serial, short length )
-{
-	unsigned char  Frame[MAX_FRAME_SIZE];
-	int            FrameSize;
-	int            i;
-	unsigned char *p;
-
-	MP4Err err;
-
-	// First format the frame, needed only if the IF2 format is selected
-#ifdef IF2
-	FormatAMRWBFrame( Serial, length, Frame, &FrameSize );
-#else
-	FrameSize = length;
-
-	for( i = 0; i < length; i++ )
-		Frame[i] = Serial[i];
-#endif
-
-	// Frame = Serial;
-	// FrameSize = length;
-	// Increment the SampleDataHandle Size
-	err = MP4GetHandleSize( SampleDataHandle, &TotalSampleSize );
-	err = MP4SetHandleSize( SampleDataHandle, TotalSampleSize + FrameSize );
-
-	// Increment the sample duration
-
-	SampleDuration = SampleDuration + 320;
-
-	// Append Data
-	p = (u8 *)*SampleDataHandle;
-	p += TotalSampleSize;
-	for( i = 0; i < FrameSize; i++ )
-		*p++ = Frame[i];
-
-	// Increment the number of frames counter
-	NumberOfFrames = NumberOfFrames + 1;
-	SampleSize = SampleSize + FrameSize;
-	// Check if we have enough frames stored
-	if( NumberOfFrames == FRAMES_PER_SAMPLE ) {
-		NumberOfSamples = NumberOfSamples + 1;
-		// Resize the samples table
-		err = MP4SetHandleSize( SampleSizeHandle, NumberOfSamples * sizeof( u32 ) );
-		// setHandle32(SampleSizeHandle, SampleSize,
-		// (NumberOfSamples-1)*sizeof(u32)); Resize the sample duration handle
-		err = MP4SetHandleSize( SampleDurationHandle, NumberOfSamples * sizeof( u32 ) );
-		// setHandle32(SampleDurationHandle, SampleDuration,
-		// (NumberOfSamples-1)*sizeof(u32));
-
-		SampleSize = 0;
-		SampleDuration = 0;
-		NumberOfFrames = 0;
-	}
-	return ( err );
-}
-
-MP4Err WriteSamplesAMRWBPlus( EncoderConfig conf, void *Serial, int length )
-{
-
-	/* test if backward compatible file format */
-	if( conf.bc == 1 ) {
-
-		AddSamplesAMRWB( conf, (unsigned char *)Serial, (short)length );
-	}
-	else {
-
-		AddSamplesAMRWBPLUS( conf, (short *)Serial, (int)length );
-	}
-	return 0;
-}
 MP4Err Close3GP( char *filename )
 {
-
 	MP4Err err;
-	u64    Duration;
-	// This is the end, resize the last sample
-
-	if( NumberOfFrames != 0 ) {
-		NumberOfSamples = NumberOfSamples + 1;
-		// Resize
-		err = MP4SetHandleSize( SampleSizeHandle, NumberOfSamples * sizeof( u32 ) );
-		// setHandle32(SampleSizeHandle, SampleSize,
-		// (NumberOfSamples-1)*sizeof(u32));
-
-		// Resize the sample duration handle
-		err = MP4SetHandleSize( SampleDurationHandle, NumberOfSamples * sizeof( u32 ) );
-		// setHandle32(SampleDurationHandle, SampleDuration,
-		// (NumberOfSamples-1)*sizeof(u32));
-
-		SampleSize = 0;
-		SampleDuration = 0;
-		NumberOfFrames = 0;
-	}
-
-	err = MP4AddMediaSamples( media, SampleDataHandle, NumberOfSamples, SampleDurationHandle, SampleSizeHandle, AMRWPEntryHandle, NULL, NULL );
+	u64    duration;
 
 	err = MP4EndMediaEdits( media );
-	err = MP4GetMediaDuration( media, &Duration );
-	err = MP4InsertMediaIntoTrack( trak, 0, 0, Duration, 1 );
-
+	if( err )
+		goto bail;
+	err = MP4GetMediaDuration( media, &duration );
+	if( err )
+		goto bail;
+	err = MP4InsertMediaIntoTrack( trak, 0, 0, duration, 1 );
+	if( err )
+		goto bail;
 	err = MP4WriteMovieToFile( moov, filename );
-	err = MP4DisposeMovie( moov );
 
-	// Dispose of all handles
-	err = MP4DisposeHandle( SampleSizeHandle );
-	err = MP4DisposeHandle( SampleDataHandle );
-	err = MP4DisposeHandle( SampleDurationHandle );
-	err = MP4DisposeHandle( SampleSizeHandle );
-	err = MP4DisposeHandle( AMRWPEntryHandle );
-	return ( err );
+bail:
+	Dispose3GPWriter();
+	return err;
 }
 
 MP4Err GetBrand( MP4Movie moov, int *isom_comp, int *rel4_comp, int *rel5_comp )
@@ -944,21 +796,13 @@ MP4Err Open3GP( short *tfi, int *bfi, char *filename, int verbose, DecoderConfig
 		return ( err );
 	}
 
-	// err = reportAMRSpecificInfo(trak, WB);
 	err = MP4NewHandle( 0, &SampleDataHandle );
-
-	if( AMRWPFound ) {
-		conf->extension = 1;
-		isAMRWBFileFormat = 0;
-	}
-	else {
-		conf->extension = 0;
-		isAMRWBFileFormat = 1;
+	if( err ) {
+		ISODisposeTrackReader( Reader );
+		return err;
 	}
 
-	GetNextFrame3GP( tfi, bfi, &( conf->extension ), &( conf->mode ), &( conf->st_mode ), &( conf->fscale ), NULL, 1 );
-
-	/* GetNextFrame3GP(&(conf->extension), &(conf->mode), &(conf->st_mode),
-                  &(conf->fscale), NULL, 1); */
-	return err;
+	conf->extension = AMRWPFound;
+	isAMRWBFileFormat = !AMRWPFound;
+	return GetNextFrame3GP( tfi, bfi, &conf->extension, &conf->mode, &conf->st_mode, &conf->fscale, NULL, 1 );
 }
