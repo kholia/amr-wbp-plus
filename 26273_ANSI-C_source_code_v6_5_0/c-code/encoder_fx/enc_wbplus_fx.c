@@ -8,6 +8,7 @@
 #include "typedef.h"
 #include "basic_op.h"
 #include "count.h"
+#include "wbplus3gplib.h"
 
 void Copy_coder_state(
     Coder_State_Plus_fx *wbP, /* AMR-WB+ state struct */
@@ -22,7 +23,7 @@ void copyright( void )
 static void usage( char *argv )
 {
 	fprintf( stderr,
-	    "Usage: %s -rate <Bit rate> [-mono] | -mi <mode index> [-isf <factor>] [-lc] [-dtx] [-ff raw] -if <infile.wav> -of <outfile.wb+>\n",
+	    "Usage: %s -rate <Bit rate> [-mono] | -mi <mode index> [-isf <factor>] [-lc] [-dtx] [-ff <raw/3gp>] -if <input.wav> -of <output>\n",
 	    argv );
 	fprintf( stderr, "\n" );
 	fprintf( stderr, "-rate   Bit rate between 6-36 kbps mono or 7-48 kbps stereo \n" );
@@ -39,11 +40,21 @@ static void usage( char *argv )
 	fprintf( stderr,
 	    "-dtx    enables VAD/DTX functionality (for AMR-WB modes).\n" );
 	fprintf( stderr, "\n" );
-	fprintf( stderr, "-ff     raw file format (default)\n" );
+	fprintf( stderr, "-ff     raw (default) or 3gp file format\n" );
+	fprintf( stderr, "-bc     write an AMR-WB compatible 3gp track when using -ff 3gp\n" );
 	fprintf( stderr, "-if     input audio WAV file.\n" );
 	fprintf( stderr, "-of     output AMR-WB+ bitstream file.\n" );
 	fprintf( stderr, "-cf     configuration file\n" );
 	fprintf( stderr, "\n" );
+}
+
+static void write_3gp_sample( EncoderConfig conf, void *serial, int length )
+{
+	int err = WriteSamplesAMRWBPlus( conf, serial, length );
+	if( err ) {
+		fprintf( stderr, "Error writing 3GP sample (%d).\n", err );
+		exit( EXIT_FAILURE );
+	}
 }
 
 static Word32 get_bitrate( EncoderConfig *conf )
@@ -369,8 +380,12 @@ static void parsecmdline(
 		else if( !strcmp( *argv, "-ff" ) ) {
 			argv++;
 			argc--;
-			if( argc == 0 || strcmp( *argv, "raw" ) ) {
-				fprintf( stderr, "The native encoder supports only -ff raw.\n" );
+			if( argc && !strcmp( *argv, "3gp" ) )
+				conf->FileFormat = F3GP;
+			else if( argc && !strcmp( *argv, "raw" ) )
+				conf->FileFormat = FRAW;
+			else {
+				fprintf( stderr, "-ff requires raw or 3gp.\n" );
 				exit( EXIT_FAILURE );
 			}
 		}
@@ -605,8 +620,8 @@ Word16 get_config( FILE *fp, Word32 t[] )
 int main( int argc, char *argv[] )
 {
 
-	FILE *f_speech; /* File of speech data			 */
-	FILE *f_serial; /* File of serial bits for transmission  */
+	FILE *f_speech;        /* File of speech data			 */
+	FILE *f_serial = NULL; /* File of serial bits for transmission */
 
 	Word16        serial[NBITS_MAX];      /* serial parameters.			 */
 	unsigned char serialAmrwb[NBITS_MAX]; /* serial parameters.			 */
@@ -703,11 +718,21 @@ int main( int argc, char *argv[] )
 		exit( EXIT_FAILURE );
 	}
 	test();
-	strcpy( FileFormatType, "Raw File Format" );
-	f_serial = fopen( output_filename, "wb" );
-	if( f_serial == NULL ) {
-		fprintf( stderr, "Error opening output bitstream file %s.\n", output_filename );
-		exit( EXIT_FAILURE );
+	if( conf.FileFormat == F3GP ) {
+		int err = conf.bc ? Create3GPAMRWB() : Create3GPAMRWBPlus();
+		if( err ) {
+			fprintf( stderr, "Error creating 3GP file %s (%d).\n", output_filename, err );
+			return EXIT_FAILURE;
+		}
+		strcpy( FileFormatType, "3GP File Format" );
+	}
+	else {
+		f_serial = fopen( output_filename, "wb" );
+		if( f_serial == NULL ) {
+			fprintf( stderr, "Error opening output bitstream file %s.\n", output_filename );
+			return EXIT_FAILURE;
+		}
+		strcpy( FileFormatType, "Raw File Format" );
 	}
 	if( ( conf.extension == 0 ) && ( samplingRate != 16000 ) ) {
 		fprintf( stderr, "AMR-WB work only at 16kHz\n" );
@@ -1036,10 +1061,13 @@ int main( int argc, char *argv[] )
 
 			/* write into the bitstream */
 			test();
-			for( i = 0; i < 4; i++ ) {
-				WriteHeader( conf, nb_bits, i, f_serial );
-				WriteBitstreamPlus( nb_bits, i, serial, f_serial );
-			}
+			if( conf.FileFormat == F3GP )
+				write_3gp_sample( conf, serial, nb_bits );
+			else
+				for( i = 0; i < 4; i++ ) {
+					WriteHeader( conf, nb_bits, i, f_serial );
+					WriteBitstreamPlus( nb_bits, i, serial, f_serial );
+				}
 		}
 		else {
 
@@ -1047,8 +1075,12 @@ int main( int argc, char *argv[] )
 
 			for( i = 0; i < 4; i++ ) {
 				serial_size = (Word16)E_IF_encode_fx( stAmrwbEnc, (Word16)conf.mode, &channel_right[i * 320], serialAmrwb, conf.allow_dtx );
-				WriteHeader( conf, serial_size, i, f_serial );
-				WriteBitstream( serial_size, serialAmrwb, f_serial );
+				if( conf.FileFormat == F3GP )
+					write_3gp_sample( conf, serialAmrwb, serial_size );
+				else {
+					WriteHeader( conf, serial_size, i, f_serial );
+					WriteBitstream( serial_size, serialAmrwb, f_serial );
+				}
 			}
 			nb_samp = 4 * L_FRAME16k;
 			move16();
@@ -1064,7 +1096,15 @@ int main( int argc, char *argv[] )
 		rec_time = L_add( rec_time, Ltmp );
 	}
 
-	fclose( f_serial );
+	if( conf.FileFormat == F3GP ) {
+		int err = Close3GP( output_filename );
+		if( err ) {
+			fprintf( stderr, "Error writing 3GP file %s (%d).\n", output_filename, err );
+			return EXIT_FAILURE;
+		}
+	}
+	else
+		fclose( f_serial );
 
 	if( stAmrwbEnc != NULL )
 		E_IF_exit_fx( stAmrwbEnc );

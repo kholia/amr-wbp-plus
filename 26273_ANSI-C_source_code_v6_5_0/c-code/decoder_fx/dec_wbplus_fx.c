@@ -9,6 +9,8 @@
 #include "amr_plus_fx.h"
 #include "dec_if_fx.h"
 #include "enc_if_fx.h"
+#include "wbplus3gplib.h"
+#include "MP4Movies.h"
 
 extern const UWord8 block_size[];
 
@@ -20,10 +22,10 @@ static void copyright( void )
 static void usage( char *argv )
 {
 	fprintf( stderr,
-	    "Usage: %s [-ff raw] [-fs <fs_Hz>][-mono] [-limiter] -if <infile.wb+> -of <outfile.wav> [-fer <error.txt>]\n",
+	    "Usage: %s [-ff <raw/3gp>] [-fs <fs_Hz>] [-mono] [-limiter] -if <input> -of <outfile.wav> [-fer <error.txt>]\n",
 	    argv );
 	fprintf( stderr, "\n" );
-	fprintf( stderr, "-ff     raw file format (default)\n" );
+	fprintf( stderr, "-ff     raw (default) or 3gp file format\n" );
 	fprintf( stderr, "-fs     frequency sampling\n" );
 	fprintf( stderr, "-mono   mono output \n" );
 	fprintf( stderr, "-limiter    avoids output clipping (recommended)\n" );
@@ -91,8 +93,12 @@ static void parsecmdline(
 		else if( !strcmp( *argv, "-ff" ) ) {
 			argv++;
 			argc--;
-			if( argc == 0 || strcmp( *argv, "raw" ) ) {
-				fprintf( stderr, "The native decoder supports only -ff raw.\n" );
+			if( argc && !strcmp( *argv, "3gp" ) )
+				conf->FileFormat = F3GP;
+			else if( argc && !strcmp( *argv, "raw" ) )
+				conf->FileFormat = FRAW;
+			else {
+				fprintf( stderr, "-ff requires raw or 3gp.\n" );
 				exit( EXIT_FAILURE );
 			}
 		}
@@ -325,9 +331,9 @@ int main(
     int   argc,
     char *argv[] )
 {
-	FILE *f_serial; /* File of serial bits for transmission  */
-	FILE *f_syn;    /* File of synthesis speech      */
-	FILE *f_fer;    /* File of frame ereasures*/
+	FILE *f_serial = NULL; /* File of serial bits for transmission */
+	FILE *f_syn;           /* File of synthesis speech      */
+	FILE *f_fer;           /* File of frame ereasures*/
 
 	Word16                 speech16[L_FRAME16k];
 	Decoder_State_Plus_fx *st_d;
@@ -389,13 +395,22 @@ int main(
 
 	/* Open input bitstream file*/
 
-	f_serial = fopen( input_filename, "rb" );
-	if( f_serial == NULL ) {
-		fprintf( stderr, "Error opening the input bitstream file %s.\n", input_filename );
-		exit( EXIT_FAILURE );
+	if( conf.FileFormat == F3GP ) {
+		int err = Open3GP( &tfi, bfi, input_filename, 0, &conf );
+		if( err ) {
+			fprintf( stderr, "Error opening 3GP file %s (%d).\n", input_filename, err );
+			return EXIT_FAILURE;
+		}
 	}
-	ReadHeader( &tfi, bfi, &conf.extension, &conf.mode, &conf.st_mode, &conf.fscale, f_serial );
-	rewind( f_serial );
+	else {
+		f_serial = fopen( input_filename, "rb" );
+		if( f_serial == NULL ) {
+			fprintf( stderr, "Error opening the input bitstream file %s.\n", input_filename );
+			return EXIT_FAILURE;
+		}
+		ReadHeader( &tfi, bfi, &conf.extension, &conf.mode, &conf.st_mode, &conf.fscale, f_serial );
+		rewind( f_serial );
+	}
 
 	/* In case of bad frame; hard initialization */
 	test();
@@ -594,7 +609,20 @@ int main(
 
 		/*  Get next frame 4x20ms if AMR-WB+ or 1x20ms if AMR-WB */
 		test();
-		if( !ReadRawFile( &tfi, bfi, &conf, &extension, &mode, &st_mode, &fst, f_serial, serial ) )
+		if( conf.FileFormat == F3GP ) {
+			int err = GetNextFrame3GP( &tfi, bfi, &extension, &mode, &st_mode, &fst, serial, 0 );
+			if( err == MP4EOF )
+				break;
+			if( err ) {
+				fprintf( stderr, "Error reading a 3GP sample from %s (%d).\n", input_filename, err );
+				return EXIT_FAILURE;
+			}
+			if( mode != 14 && mode != 15 ) {
+				conf.mode = mode;
+				conf.st_mode = st_mode;
+			}
+		}
+		else if( !ReadRawFile( &tfi, bfi, &conf, &extension, &mode, &st_mode, &fst, f_serial, serial ) )
 			break;
 		/* set the bfi for SIMULATION PURPOSE */
 		/* read frame erasures every forth frame for wb+*/
@@ -749,6 +777,8 @@ int main(
 	WMOPS_output( 1, (float)fst / FSCALE_DENOM );
 
 	Wave_Fclose( f_syn, bitsPerSample );
+	if( f_serial )
+		fclose( f_serial );
 
 	/* Output Complexity counts*/
 	exit( EXIT_SUCCESS );

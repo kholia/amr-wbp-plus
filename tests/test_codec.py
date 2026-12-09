@@ -11,6 +11,7 @@ import wave
 
 
 CODE_DIR = Path(__file__).resolve().parents[1] / "26304_ANSI-C_source_code_v6_6_0" / "c-code"
+FIXED_CODE_DIR = CODE_DIR.parents[1] / "26273_ANSI-C_source_code_v6_5_0" / "c-code"
 FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures"
 TICKET_6140_DIR = FIXTURES_DIR / "ffmpeg-ticket-6140"
 TICKET_6140_FRAMES = {
@@ -257,6 +258,58 @@ class CodecTests(unittest.TestCase):
             "decoder", "-if", self.output / "missing.3gp", "-of", self.output / "out.wav", expected=1,
         )
         self.assertIn("Error opening 3GP file", result.stderr)
+
+
+@unittest.skipUnless(all((FIXED_CODE_DIR / tool).is_file()
+                         for tool in ("decoder-fx", "encoder-fx")),
+                     "Build the native fixed-point encoder and decoder first")
+class FixedPoint3GPTests(unittest.TestCase):
+    def setUp(self):
+        output = tempfile.TemporaryDirectory()
+        self.addCleanup(output.cleanup)
+        self.output = Path(output.name)
+
+    def run_fixed(self, tool, *args):
+        result = subprocess.run([FIXED_CODE_DIR / tool, *args], capture_output=True,
+                                text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def decode(self, source, fmt):
+        path = self.output / f"decoded-{fmt}.wav"
+        self.run_fixed("decoder-fx", "-ff", fmt, "-if", source, "-of", path)
+        with wave.open(str(path), "rb") as audio:
+            self.assertGreater(audio.getnframes(), 0)
+        return path.read_bytes()
+
+    def test_ticket_6140_container_matches_raw(self):
+        for name in TICKET_6140_FRAMES:
+            with self.subTest(name=name):
+                self.assertEqual(
+                    self.decode(TICKET_6140_DIR / f"3gp_{name}.3gp", "3gp"),
+                    self.decode(TICKET_6140_DIR / f"raw_{name}.awb", "raw"),
+                )
+
+    def test_amr_wb_dtx_round_trip(self):
+        tone = self.output / "tone.wav"
+        make_tone(tone, 1, 16000)
+        with wave.open(str(tone), "rb") as source:
+            params = source.getparams()
+            speech = source.readframes(8000)
+        dtx = self.output / "dtx.wav"
+        with wave.open(str(dtx), "wb") as audio:
+            audio.setparams(params)
+            audio.writeframes(speech + bytes(64000) + speech)
+
+        raw = self.output / "speech.awb"
+        container = self.output / "speech.3gp"
+        options = ("-mi", "1", "-dtx", "-if", dtx)
+        self.run_fixed("encoder-fx", *options, "-ff", "raw", "-of", raw)
+        raw_pcm = self.decode(raw, "raw")
+        for tag, compatible in (("sawp", ()), ("sawb", ("-bc",))):
+            with self.subTest(tag=tag):
+                self.run_fixed("encoder-fx", *options, *compatible,
+                               "-ff", "3gp", "-of", container)
+                self.assertEqual(self.decode(container, "3gp"), raw_pcm)
 
 
 if __name__ == "__main__":

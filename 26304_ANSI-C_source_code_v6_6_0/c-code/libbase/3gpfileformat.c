@@ -1,4 +1,16 @@
+#ifdef AMRWBPLUS_FIXED_POINT
+#include "amr_plus_fx.h"
+#include "wbplus3gplib.h"
+typedef Word16 FrameErasure;
+static const short *const mode_table = miMode_fx;
+static const short *const isf_table = isfIndex_fx;
+#else
 #include "../include/amr_plus.h"
+#include "../include/wbplus3gplib.h"
+typedef int FrameErasure;
+static const short *const mode_table = miMode;
+static const short *const isf_table = isfIndex;
+#endif
 #include "ISOMovies.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -390,7 +402,7 @@ MP4Err FindWBPlusTrack( MP4Movie moov, int TrackNumber, u32 *trackType )
 }
 
 // MP4Err GetNextFrame3GP(short *extension, short *mode, short *st_mode, short *fst, void *serial, int init) {
-MP4Err GetNextFrame3GP( short *tfi, int *bfi, short *extension, short *mode, short *st_mode, short *fst, void *serial, int init )
+MP4Err GetNextFrame3GP( short *tfi, FrameErasure *bfi, short *extension, short *mode, short *st_mode, short *fst, void *serial, int init )
 {
 	MP4Err err;
 	u32    outSampleFlags;
@@ -403,7 +415,6 @@ MP4Err GetNextFrame3GP( short *tfi, int *bfi, short *extension, short *mode, sho
 	// int tfi, fst_index, nb_bits;
 	int            fst_index, nb_bits;
 	unsigned char  byte;
-	int            sample_size;
 	unsigned char  ctemp;
 	int            nb_bytes;
 	int            i;
@@ -423,13 +434,13 @@ MP4Err GetNextFrame3GP( short *tfi, int *bfi, short *extension, short *mode, sho
 		pSampleData = ( *SampleDataHandle );
 	}
 
-	sample_size = SampleSize;
-
-	// at this point sample size should contain something
-
 	if( isAMRWBFileFormat ) {
+		if( SampleSize == 0 )
+			return MP4BadDataErr;
 		mode_index = *pSampleData;
 		mode_index = 15 & ( mode_index >> 3 );
+		*tfi = 0;
+		bfi[0] = mode_index == 14 || !( *pSampleData & 4 );
 		*extension = 0;
 		*st_mode = -1;
 		*fst = 0;
@@ -438,6 +449,8 @@ MP4Err GetNextFrame3GP( short *tfi, int *bfi, short *extension, short *mode, sho
 		if( !init ) {
 
 			frame_size = block_size[*mode];
+			if( !frame_size || SampleSize < frame_size )
+				return MP4BadDataErr;
 
 			ptc_serial = ( (unsigned char *)serial ); // leave 1 byte for mms header
 			for( j = 0; j < frame_size; j++ ) {
@@ -450,6 +463,8 @@ MP4Err GetNextFrame3GP( short *tfi, int *bfi, short *extension, short *mode, sho
 		}
 	}
 	else {
+		if( SampleSize < 2 )
+			return MP4BadDataErr;
 		// read mode index
 		mode_index = *pSampleData++;
 		SampleSize--;
@@ -491,8 +506,8 @@ MP4Err GetNextFrame3GP( short *tfi, int *bfi, short *extension, short *mode, sho
 			}
 			else {
 				index = mode_index - 24;
-				*mode = miMode[2 * index];
-				*st_mode = miMode[2 * index + 1];
+				*mode = mode_table[2 * index];
+				*st_mode = mode_table[2 * index + 1];
 			}
 			*extension = 1;
 
@@ -507,7 +522,9 @@ MP4Err GetNextFrame3GP( short *tfi, int *bfi, short *extension, short *mode, sho
 			fst_index = ( fscale_index & 0x1F );
 			if( fst_index < 1 )
 				fst_index = 1; /* prevent isf < 0.5 */
-			*fst = isfIndex[fst_index];
+			if( fst_index > (int)( sizeof( TsTicks ) / sizeof( TsTicks[0] ) ) )
+				return MP4BadDataErr;
+			*fst = isf_table[fst_index];
 		}
 		else { /* wb in wb+ file format */
 			/* special AMR-WB+ modes */
@@ -550,7 +567,7 @@ MP4Err GetNextFrame3GP( short *tfi, int *bfi, short *extension, short *mode, sho
 				    "and caracterized WB+ modes " );
 				exit( EXIT_FAILURE );
 			}
-			*fst = isfIndex[fst_index];
+			*fst = isf_table[fst_index];
 		}
 
 		if( init ) {
@@ -560,11 +577,10 @@ MP4Err GetNextFrame3GP( short *tfi, int *bfi, short *extension, short *mode, sho
 		else {
 			if( *extension == 1 ) {
 				// get the frame size in bytes
-				nb_bits = NBITS_CORE[*mode] + NBITS_BWE;
-				if( *st_mode >= 0 ) {
-					nb_bits += ( StereoNbits[*st_mode] + NBITS_BWE );
-				}
+				nb_bits = get_nb_bits( *extension, *mode, *st_mode );
 				frame_size = nb_bits / 8;
+				if( SampleSize < frame_size )
+					return MP4BadDataErr;
 
 				ptr = (short *)serial;
 				for( j = 0; j < frame_size; j++ ) {
@@ -582,6 +598,8 @@ MP4Err GetNextFrame3GP( short *tfi, int *bfi, short *extension, short *mode, sho
 #else
 				// nb_bits= NBITS_CORE_AMR_WB[*mode]/4;
 				frame_size = block_size[*mode];
+				if( !frame_size || SampleSize < frame_size - 1 )
+					return MP4BadDataErr;
 
 				ptc_serial = ( (unsigned char *)serial ) + 1; // leave 1 byte for mms header
 				for( j = 0; j < frame_size - 1; j++ ) {
@@ -709,7 +727,7 @@ MP4Err Open3GP_( char *filename, int verbose, DecoderConfig *conf )
 /*
    Open a 3GP file for reading
 */
-MP4Err Open3GP( short *tfi, int *bfi, char *filename, int verbose, DecoderConfig *conf )
+MP4Err Open3GP( short *tfi, FrameErasure *bfi, char *filename, int verbose, DecoderConfig *conf )
 {
 
 	/* for the 3gp File Format*/
@@ -777,6 +795,8 @@ MP4Err Open3GP( short *tfi, int *bfi, char *filename, int verbose, DecoderConfig
 		trackNumber = AWBtrack;
 	if( AMRWPFound )
 		trackNumber = AMRWPtrack;
+	if( !AWBFound && !AMRWPFound )
+		return MP4NotFoundErr;
 
 	err = MP4GetMovieIndTrack( moov, trackNumber, &trak );
 	if( err ) {

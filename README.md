@@ -131,13 +131,16 @@ short clips that do not contain enough frames to identify automatically.
 #### Native fixed-point encoder and decoder
 
 Build the TS 26.273 fixed-point reference code with a C17 compiler and GNU
-Make. The native programs read and write raw AMR-WB and AMR-WB+ streams. The
-source archive supplies the 3GP adapter as a Windows library.
+Make. The encoder and decoder default to raw AMR-WB and AMR-WB+ streams.
+Use `-ff 3gp` for 3GP files. The fixed-point and floating-point builds share
+the repository's native 3GP adapter. Use `-bc` with an AMR-WB mode to write
+an AMR-WB-compatible `sawb` track.
 
 ```sh
 make -C 26273_ANSI-C_source_code_v6_5_0/c-code
 26273_ANSI-C_source_code_v6_5_0/c-code/decoder-fx -ff raw -if input.awb -of decoded.wav
-26273_ANSI-C_source_code_v6_5_0/c-code/encoder-fx -ff raw -mi 23 -if input.wav -of encoded.awb
+26273_ANSI-C_source_code_v6_5_0/c-code/decoder-fx -ff 3gp -if input.3gp -of decoded.wav
+26273_ANSI-C_source_code_v6_5_0/c-code/encoder-fx -ff 3gp -mi 23 -if input.wav -of encoded.3gp
 ```
 
 #### Tests
@@ -147,6 +150,9 @@ After building the native binaries, run the regression suite from the repository
 ```sh
 python3 tests/test_codec.py
 ```
+
+With the fixed-point tools built, run just their container tests with
+`python3 tests/test_codec.py FixedPoint3GPTests`.
 
 The suite generates its PCM inputs and covers 54 AMR-WB and AMR-WB+ 3GP
 combinations, DTX, raw decoding, and file errors. It also decodes the
