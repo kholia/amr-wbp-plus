@@ -104,8 +104,9 @@ Stream size                              : 9.92 MiB (100%)
 #### FFmpeg AMR-WB+ decoder
 
 The local FFmpeg wrapper decodes AMR-WB+ audio in 3GP files with the `sawp`
-sample entry. It uses FFmpeg's MOV demuxer and requires `libamrwbplus` 1.1
-or later. Version 1.1 includes the stereo autocorrelation bounds fix.
+sample entry. It uses FFmpeg's MOV demuxer and requires `libamrwbplus` 1.2
+or later. Version 1.2 includes the stereo autocorrelation bounds fix and
+the legacy AMR-WB signed shift fixes.
 Build the library here, then configure the companion FFmpeg checkout.
 
 ```sh

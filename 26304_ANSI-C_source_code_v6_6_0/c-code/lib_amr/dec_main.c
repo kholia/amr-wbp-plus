@@ -604,7 +604,7 @@ Word32 D_MAIN_decode( Word16 mode, Word16 prms[], Word16 synth16k[], void *spd_s
 		memcpy( exc2, &exc[i_subfr], L_SUBFR * sizeof( Word16 ) );
 		max = 1;
 		for( i = 0; i < L_SUBFR; i++ ) {
-			L_tmp = ( code[i] * gain_code ) << 5;
+			L_tmp = (Word32)( (uint32_t)( code[i] * gain_code ) << 5 );
 			L_tmp = L_tmp + ( exc[i + i_subfr] * gain_pit );
 			L_tmp = ( L_tmp + 0x2000 ) >> 14;
 			if( ( L_tmp > MIN_16 ) & ( L_tmp < 32768 ) ) {
@@ -677,21 +677,21 @@ Word32 D_MAIN_decode( Word16 mode, Word16 prms[], Word16 synth16k[], void *spd_s
        *   filter to decrease energy of code in low frequency.
        */
 		L_tmp2 = ( voice_fac >> 3 ) + 4096; /* 0.25=voiced, 0=unvoiced */
-		L_tmp = ( code[0] << 15 ) - ( code[1] * L_tmp2 );
+		L_tmp = ( code[0] * 32768 ) - ( code[1] * L_tmp2 );
 		code2[0] = ( L_tmp + 0x4000 ) >> 15;
 		for( i = 1; i < L_SUBFR - 1; i++ ) {
-			L_tmp = code[i] << 15;
+			L_tmp = code[i] * 32768;
 			L_tmp = L_tmp - ( code[i + 1] * L_tmp2 );
 			L_tmp = L_tmp - ( code[i - 1] * L_tmp2 );
 			code2[i] = ( L_tmp + 0x4000 ) >> 15;
 		}
-		L_tmp = code[L_SUBFR - 1] << 15;
+		L_tmp = code[L_SUBFR - 1] * 32768;
 		L_tmp = L_tmp - ( code[L_SUBFR - 2] * L_tmp2 );
 		code2[L_SUBFR - 1] = ( L_tmp + 0x4000 ) >> 15;
 		/* build excitation */
 		gain_code = ( Word16 )( ( ( L_gain_code << Q_new ) + 0x8000 ) >> 16 );
 		for( i = 0; i < L_SUBFR; i++ ) {
-			L_tmp = ( code2[i] * gain_code ) << 5;
+			L_tmp = (Word32)( (uint32_t)( code2[i] * gain_code ) << 5 );
 			L_tmp = L_tmp + ( exc2[i] * gain_pit );
 			L_tmp = ( L_tmp + 0x2000 ) >> 14;
 			exc2[i] = D_UTIL_saturate( L_tmp );

@@ -94,7 +94,7 @@ Word32 D_UTIL_pow2( Word16 exponant, Word16 fraction )
 	a = ( Word16 )( a & (Word16)0x7fff );
 	L_x = D_ROM_pow2[i] << 16;               /* table[i] << 16                */
 	tmp = D_ROM_pow2[i] - D_ROM_pow2[i + 1]; /* table[i]-table[i+1] */
-	tmp = L_x - ( ( tmp * a ) << 1 );        /* L_x -= tmp*a*2                */
+	tmp = L_x - tmp * a * 2;
 	exp = 30 - exponant;
 	if( exp <= 31 ) {
 		L_x = tmp >> exp;
@@ -342,7 +342,7 @@ static void D_UTIL_normalised_log2( Word32 L_x, Word16 exp, Word16 *exponent, Wo
 	i = i - 32;
 	L_y = D_ROM_log2[i] << 16;               /* table[i] << 16        */
 	tmp = D_ROM_log2[i] - D_ROM_log2[i + 1]; /* table[i] - table[i+1] */
-	L_y = L_y - ( ( tmp * a ) << 1 );        /* L_y -= tmp*a*2        */
+	L_y = L_y - tmp * a * 2;
 	*fraction = ( Word16 )( L_y >> 16 );
 	return;
 }
@@ -482,7 +482,7 @@ void D_UTIL_signal_up_scale( Word16 x[], Word16 lg, Word16 exp )
 {
 	Word32 i, tmp;
 	for( i = 0; i < lg; i++ ) {
-		tmp = x[i] << exp;
+		tmp = (Word32)( (uint32_t)x[i] << exp );
 		x[i] = D_UTIL_saturate( tmp );
 	}
 	return;
@@ -505,7 +505,7 @@ void D_UTIL_signal_down_scale( Word16 x[], Word16 lg, Word16 exp )
 {
 	Word32 i, tmp;
 	for( i = 0; i < lg; i++ ) {
-		tmp = x[i] << 16;
+		tmp = x[i] * 65536;
 		tmp = tmp >> exp;
 		x[i] = ( Word16 )( ( tmp + 0x8000 ) >> 16 );
 	}
@@ -534,13 +534,13 @@ static void D_UTIL_deemph_32( Word16 x_hi[], Word16 x_lo[], Word16 y[], Word16 m
 	Word32 tmp;
 	fac = mu >> 1; /* Q15 --> Q14 */
 	/* L_tmp = hi<<16 + lo<<4 */
-	tmp = ( x_hi[0] << 12 ) + x_lo[0];
-	tmp = ( tmp << 6 ) + ( *mem * fac );
+	tmp = x_hi[0] * 4096 + x_lo[0];
+	tmp = (Word32)( (uint32_t)tmp << 6 ) + ( *mem * fac );
 	tmp = ( tmp + 0x2000 ) >> 14;
 	y[0] = D_UTIL_saturate( tmp );
 	for( i = 1; i < L; i++ ) {
-		tmp = ( x_hi[i] << 12 ) + x_lo[i];
-		tmp = ( tmp << 6 ) + ( y[i - 1] * fac );
+		tmp = x_hi[i] * 4096 + x_lo[i];
+		tmp = (Word32)( (uint32_t)tmp << 6 ) + ( y[i - 1] * fac );
 		tmp = ( tmp + 0x2000 ) >> 14;
 		y[i] = D_UTIL_saturate( tmp );
 	}
@@ -581,7 +581,7 @@ void D_UTIL_synthesis_32( Word16 a[], Word16 m, Word16 exc[], Word16 Qnew, Word1
 		for( j = 1; j <= m; j++ ) {
 			tmp2 -= sig_hi[i - j] * a[j];
 		}
-		tmp += tmp2 << 1;
+		tmp += (Word32)( (uint32_t)tmp2 << 1 );
 		/* sig_hi = bit16 to bit31 of synthesis */
 		sig_hi[i] = ( Word16 )( tmp >> 13 );
 		/* sig_lo = bit4 to bit15 of synthesis */
@@ -637,7 +637,7 @@ void D_UTIL_hp50_12k8( Word16 signal[], Word16 lg, Word16 mem[] )
 		L_tmp = L_tmp + ( x0 * 8106 );
 		L_tmp = L_tmp + ( x1 * ( -16212 ) );
 		L_tmp = L_tmp + ( x2 * 8106 );
-		L_tmp = L_tmp << 2; /* coeff Q11 --> Q14 */
+		L_tmp = (Word32)( (uint32_t)L_tmp << 2 ); /* coeff Q11 --> Q14 */
 		y2_hi = y1_hi;
 		y2_lo = y1_lo;
 		D_UTIL_l_extract( L_tmp, &y1_hi, &y1_lo );
@@ -789,7 +789,7 @@ void D_UTIL_hp400_12k8( Word16 signal[], Word16 lg, Word16 mem[] )
 		L_tmp = L_tmp + ( x0 * 1830 );
 		L_tmp = L_tmp + ( x1 * ( -3660 ) );
 		L_tmp = L_tmp + ( x2 * 1830 );
-		L_tmp = ( L_tmp << 1 ); /* coeff Q12 --> Q13 */
+		L_tmp = (Word32)( (uint32_t)L_tmp << 1 ); /* coeff Q12 --> Q13 */
 		y2_hi = y1_hi;
 		y2_lo = y1_lo;
 		D_UTIL_l_extract( L_tmp, &y1_hi, &y1_lo );
@@ -1095,7 +1095,7 @@ void D_UTIL_dec_synthesis( Word16 Aq[], Word16 exc[], Word16 Q_new, Word16 synth
 			HF_corr_gain = D_ROM_hp_gain[HF_gain_ind];
 			/* HF gain */
 			for( i = 0; i < L_SUBFR16k; i++ ) {
-				HF[i] = ( Word16 )( ( ( HF[i] * HF_corr_gain ) >> 15 ) << 1 );
+				HF[i] = (Word16)( ( ( HF[i] * HF_corr_gain ) >> 15 ) * 2 );
 			}
 		}
 		else {
@@ -1151,11 +1151,11 @@ void D_UTIL_preemph( Word16 x[], Word16 mu, Word16 lg, Word16 *mem )
 	Word16 temp;
 	temp = x[lg - 1];
 	for( i = lg - 1; i > 0; i-- ) {
-		L_tmp = x[i] << 15;
+		L_tmp = x[i] * 32768;
 		L_tmp = L_tmp - ( x[i - 1] * mu );
 		x[i] = ( Word16 )( ( L_tmp + 0x4000 ) >> 15 );
 	}
-	L_tmp = x[0] << 15;
+	L_tmp = x[0] * 32768;
 	L_tmp = L_tmp - ( *mem * mu );
 	x[0] = ( Word16 )( ( L_tmp + 0x4000 ) >> 15 );
 	*mem = temp;

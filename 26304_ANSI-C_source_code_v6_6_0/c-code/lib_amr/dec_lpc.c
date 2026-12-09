@@ -173,7 +173,7 @@ static void D_LPC_isp_pol_get( Word16 *isp, Word32 *f, Word32 n, Word16 k16 )
 		for( j = 1; j < i; j++, f-- ) {
 			D_UTIL_l_extract( f[-1], &hi, &lo );
 			t0 = D_UTIL_mpy_32_16( hi, lo, *isp ); /* t0 = f[-1] * isp */
-			t0 = ( t0 << 1 );
+			t0 = (Word32)( (uint32_t)t0 << 1 );
 			*f = ( *f - t0 );    /* *f -= t0    */
 			*f = ( *f + f[-2] ); /* *f += f[-2] */
 		}
@@ -207,7 +207,7 @@ void D_LPC_isp_a_conversion( Word16 isp[], Word16 a[], Word16 m )
 	if( nc > 8 ) {
 		D_LPC_isp_pol_get( &isp[0], f1, nc, 1 );
 		for( i = 0; i <= nc; i++ ) {
-			f1[i] = ( f1[i] << 2 );
+			f1[i] = (Word32)( (uint32_t)f1[i] << 2 );
 		}
 	}
 	else {
@@ -216,7 +216,7 @@ void D_LPC_isp_a_conversion( Word16 isp[], Word16 a[], Word16 m )
 	if( nc > 8 ) {
 		D_LPC_isp_pol_get( &isp[1], f2, nc - 1, 1 );
 		for( i = 0; i <= nc - 1; i++ ) {
-			f2[i] = ( f2[i] << 2 );
+			f2[i] = (Word32)( (uint32_t)f2[i] << 2 );
 		}
 	}
 	else {
@@ -527,7 +527,7 @@ void D_LPC_isf_extrapolation( Word16 HfIsf[] )
 	for( i = 7; i < M - 2; i++ ) {
 		tmp2 = IsfDiff[i] - mean;
 		tmp3 = IsfDiff[i - 2] - mean;
-		tmp = ( tmp2 * tmp3 ) << 1;
+		tmp = (Word32)( ( (uint32_t)tmp2 * (uint32_t)tmp3 ) << 1 );
 		D_UTIL_l_extract( tmp, &hi, &lo );
 		tmp = D_UTIL_mpy_32( hi, lo, hi, lo );
 		IsfCorr[0] = ( IsfCorr[0] + tmp );
@@ -535,7 +535,7 @@ void D_LPC_isf_extrapolation( Word16 HfIsf[] )
 	for( i = 7; i < M - 2; i++ ) {
 		tmp2 = IsfDiff[i] - mean;
 		tmp3 = IsfDiff[i - 3] - mean;
-		tmp = ( tmp2 * tmp3 ) << 1;
+		tmp = (Word32)( ( (uint32_t)tmp2 * (uint32_t)tmp3 ) << 1 );
 		D_UTIL_l_extract( tmp, &hi, &lo );
 		tmp = D_UTIL_mpy_32( hi, lo, hi, lo );
 		IsfCorr[1] = ( IsfCorr[1] + tmp );
@@ -543,7 +543,7 @@ void D_LPC_isf_extrapolation( Word16 HfIsf[] )
 	for( i = 7; i < M - 2; i++ ) {
 		tmp2 = IsfDiff[i] - mean;
 		tmp3 = IsfDiff[i - 4] - mean;
-		tmp = ( tmp2 * tmp3 ) << 1;
+		tmp = (Word32)( ( (uint32_t)tmp2 * (uint32_t)tmp3 ) << 1 );
 		D_UTIL_l_extract( tmp, &hi, &lo );
 		tmp = D_UTIL_mpy_32( hi, lo, hi, lo );
 		IsfCorr[2] = ( IsfCorr[2] + tmp );

@@ -678,7 +678,7 @@ void D_GAIN_pitch_sharpening( Word16 *x, Word32 pit_lag, Word16 sharp )
 	Word32 i;
 	Word32 tmp;
 	for( i = pit_lag; i < L_SUBFR; i++ ) {
-		tmp = x[i] << 15;
+		tmp = x[i] * 32768;
 		tmp += x[i - pit_lag] * sharp;
 		x[i] = ( Word16 )( ( tmp + 0x4000 ) >> 15 );
 	}
@@ -733,6 +733,6 @@ Word16 D_GAIN_find_voice_factor( Word16 exc[], Word16 Q_exc, Word16 gain_pit, Wo
 	}
 	tmp = ener1 - ener2;
 	ener1 = ( ener1 + ener2 ) + 1;
-	tmp = ( tmp << 15 ) / ener1;
+	tmp = ( tmp * 32768 ) / ener1;
 	return ( (Word16)tmp );
 }
