@@ -1,5 +1,4 @@
 #include "../include/amr_plus.h"
-#include <assert.h>
 #include <math.h>
 extern void re8_k2y( int *k, int m, int *y );
 static void re8_decode_base_index( int *n, long *I, int *y );
@@ -99,10 +98,15 @@ static void re8_decode_base_index( int *n, long *I, int *y )
 		im = Ns[ka];
 		for( i = im - 1; i >= 0; i-- ) {
 			if( *I >= (long)Is[t + i] ) {
-				ks = i;
 				break;
 			}
 		}
+		if( i < 0 ) {
+			for( i = 0; i < 8; i++ )
+				y[i] = 0;
+			return;
+		}
+		ks = i;
 		/* reconstruct the signed leader from its sign code */
 		sign_code = Ds[t + ks];
 		for( i = 0; i < 8; i++ ) {
@@ -186,9 +190,13 @@ static void re8_decode_rank_of_permutation( int rank, int *xs, int *x )
 			target += w[j] * fac;
 			A += w[j] * fac;
 			j++;
-		} while( target <= 0 );
+		} while( target <= 0 && j < q );
+		if( target <= 0 ) {
+			for( i = 0; i < 8; i++ )
+				x[i] = 0;
+			return;
+		}
 		j--;
-		assert( j < q );
 		A -= w[j] * fac;
 		x[i] = a[j];
 		/* update rank, denominator B (B_k) and counter w[j] */

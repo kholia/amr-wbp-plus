@@ -12,6 +12,15 @@ import wave
 
 CODE_DIR = Path(__file__).resolve().parents[1] / "26304_ANSI-C_source_code_v6_6_0" / "c-code"
 FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures"
+TICKET_6140_DIR = FIXTURES_DIR / "ffmpeg-ticket-6140"
+TICKET_6140_FRAMES = {
+    "mono_6": 2136747,
+    "mono_15": 2135040,
+    "mono_36": 2135040,
+    "stereo_7": 2136747,
+    "stereo_15": 2138112,
+    "stereo_48": 2135040,
+}
 MODE_INDICES = (*range(9), *range(10, 14), *range(16, 48))
 STEREO_MODES = {11, 13, *range(24, 48)}
 
@@ -31,6 +40,7 @@ def make_tone(path, channels, sample_rate):
 class CodecTests(unittest.TestCase):
     bin_dir = CODE_DIR
     baseline_dir = None
+    ffmpeg_amrwbplus = None
 
     @classmethod
     def setUpClass(cls):
@@ -107,6 +117,92 @@ class CodecTests(unittest.TestCase):
             self.assertEqual(audio.getnframes(), 115200)
             self.assertTrue(any(audio.readframes(115200)))
 
+    def test_ffmpeg_amrwbplus_matches_native_decoder(self):
+        if self.ffmpeg_amrwbplus is None:
+            self.skipTest("Pass --ffmpeg-amrwbplus to exercise the external decoder")
+        inputs = [(FIXTURES_DIR / "amr-wb+_encoded.3gp",)]
+        inputs.extend(
+            (TICKET_6140_DIR / f"3gp_{name}.3gp", TICKET_6140_DIR / f"raw_{name}.awb")
+            for name in TICKET_6140_FRAMES
+        )
+        native = self.output / "native.wav"
+        wrapped = self.output / "ffmpeg.wav"
+        for bitstreams in inputs:
+            self.run_codec("decoder", "-if", bitstreams[0], "-of", native)
+            for bitstream in bitstreams:
+                with self.subTest(sample=bitstream.name):
+                    result = subprocess.run(
+                        [self.ffmpeg_amrwbplus, "-y", "-v", "error", "-i", bitstream,
+                         "-c:a", "pcm_s16le", wrapped],
+                        capture_output=True, text=True, timeout=30,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assert_wav_matches(native, wrapped)
+
+    def assert_wav_matches(self, expected_path, actual_path):
+        with wave.open(str(expected_path), "rb") as expected, wave.open(str(actual_path), "rb") as actual:
+            self.assertEqual(actual.getparams(), expected.getparams())
+            self.assertEqual(actual.readframes(actual.getnframes()), expected.readframes(expected.getnframes()))
+
+    def test_ffmpeg_raw_amrwbplus_from_pipe(self):
+        if self.ffmpeg_amrwbplus is None:
+            self.skipTest("Pass --ffmpeg-amrwbplus to exercise the raw demuxer")
+        bitstream = TICKET_6140_DIR / "raw_mono_15.awb"
+        # This bit rate uses 38 payload bytes and a 2-byte header in each of four frames.
+        superframe = bitstream.read_bytes()[:160]
+        decoded = self.output / "pipe.wav"
+        command = [self.ffmpeg_amrwbplus, "-v", "error", "-xerror", "-f", "amrwbplus",
+                   "-i", "pipe:0", "-c:a", "pcm_s16le"]
+        result = subprocess.run([*command, decoded], input=superframe, capture_output=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        with wave.open(str(decoded), "rb") as audio:
+            self.assertEqual(audio.getparams()[:4], (2, 2, 48000, 3840))
+        invalid_superframes = {
+            "truncated-payload": superframe[:-1],
+            "truncated-header": superframe[:1],
+            "reserved-frame-type": bytes([48]) + superframe[1:],
+            "reserved-isf": superframe[:1] + bytes([14]) + superframe[2:],
+            "incorrect-tfi": superframe[:41] + superframe[1:2] + superframe[42:],
+            "changed-isf": superframe[:41] + bytes([0x47]) + superframe[42:],
+        }
+        for name, data in invalid_superframes.items():
+            with self.subTest(case=name):
+                result = subprocess.run(
+                    [*command, self.output / f"{name}.wav"],
+                    input=data, capture_output=True, timeout=30,
+                )
+                self.assertGreater(result.returncode, 0, result.stderr.decode())
+
+    def test_ffmpeg_amr_wb_in_raw_amrwbplus_transport(self):
+        if self.ffmpeg_amrwbplus is None:
+            self.skipTest("Pass --ffmpeg-amrwbplus to exercise the raw demuxer")
+        # The reference encoder cycles the transport frame index in AMR-WB mode.
+        bitstream, native = self.encode_decode(self.mono, "wb-transport", "-mi", "1", raw=True)
+        wrapped = self.output / "wb-transport-ffmpeg.wav"
+        result = subprocess.run(
+            [self.ffmpeg_amrwbplus, "-v", "error", "-xerror", "-f", "amrwbplus",
+             "-i", bitstream, "-c:a", "pcm_s16le", wrapped],
+            capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assert_wav_matches(native, wrapped)
+
+    def test_ffmpeg_ticket_6140_raw_and_3gp_match(self):
+        container = self.output / "3gp.wav"
+        raw = self.output / "raw.wav"
+        for name, frames in TICKET_6140_FRAMES.items():
+            with self.subTest(sample=name):
+                bitstream_3gp = TICKET_6140_DIR / f"3gp_{name}.3gp"
+                bitstream_raw = TICKET_6140_DIR / f"raw_{name}.awb"
+                self.run_codec("decoder", "-if", bitstream_3gp, "-of", container)
+                self.run_codec("decoder", "-ff", "raw", "-if", bitstream_raw, "-of", raw)
+                with wave.open(str(container), "rb") as audio:
+                    self.assertEqual(audio.getparams()[:4], (2, 2, 48000, frames))
+                    pcm = audio.readframes(frames)
+                    self.assertEqual(len(pcm), frames * 4)
+                    self.assertTrue(any(pcm))
+                self.assert_wav_matches(container, raw)
+
     def test_raw_matches_baseline(self):
         if self.baseline_dir is None:
             self.skipTest("Pass --baseline-dir to compare against an earlier build")
@@ -167,8 +263,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Run the native AMR-WB+ regression suite.")
     parser.add_argument("--bin-dir", type=Path, default=CODE_DIR, help="directory containing the native binaries")
     parser.add_argument("--baseline-dir", type=Path, help="directory containing an earlier native build")
+    parser.add_argument("--ffmpeg-amrwbplus", type=Path, help="FFmpeg executable built with libamrwbplus")
     args, unittest_args = parser.parse_known_args()
     CodecTests.bin_dir = args.bin_dir.resolve()
     if args.baseline_dir:
         CodecTests.baseline_dir = args.baseline_dir.resolve()
+    if args.ffmpeg_amrwbplus:
+        CodecTests.ffmpeg_amrwbplus = args.ffmpeg_amrwbplus.resolve()
     unittest.main(argv=[__file__, *unittest_args])

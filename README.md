@@ -101,6 +101,29 @@ Bit depth                                : 16 bits
 Stream size                              : 9.92 MiB (100%)
 ```
 
+#### FFmpeg AMR-WB+ decoder
+
+The local FFmpeg wrapper decodes AMR-WB+ audio in 3GP files with the `sawp`
+sample entry. It uses FFmpeg's MOV demuxer and the external reference decoder.
+Build the library here, then configure the companion FFmpeg checkout.
+
+```sh
+amr_src="$PWD/26304_ANSI-C_source_code_v6_6_0/c-code"
+ffmpeg_src="$HOME/repos/ffmpeg"
+make -C "$amr_src" library
+mkdir -p "$ffmpeg_src/build-amrwbplus"
+cd "$ffmpeg_src/build-amrwbplus"
+PKG_CONFIG_PATH="$amr_src${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" \
+  ../configure --enable-nonfree --enable-libamrwbplus
+make -j4
+./ffmpeg -i /path/to/input.3gp -c:a pcm_s16le decoded.wav
+./ffmpeg -f amrwbplus -i /path/to/input.awb -c:a pcm_s16le decoded.wav
+```
+
+FFmpeg detects raw AMR-WB+ when it sees a sequence of valid transport
+frames. Use `-f amrwbplus` to select the demuxer explicitly, including for
+short clips that do not contain enough frames to identify automatically.
+
 #### Tests
 
 After building the native binaries, run the regression suite from the repository root.
@@ -110,12 +133,14 @@ python3 tests/test_codec.py
 ```
 
 The suite generates its PCM inputs and covers 54 AMR-WB and AMR-WB+ 3GP
-combinations, DTX, raw decoding, and file errors. It also decodes an
-[AMR-WB+ sample from the FFmpeg archive](tests/fixtures/README.md). It uses `ffprobe` for
-container metadata checks and `ffmpeg` for an AMR-WB interoperability check
-when those tools are installed. Pass `--bin-dir` to test binaries in a
-different directory or `--baseline-dir` to compare raw output byte-for-byte
-with an earlier build.
+combinations, DTX, raw decoding, and file errors. It also decodes the
+[external AMR-WB+ fixtures](tests/fixtures/README.md) and checks that each
+raw and 3GP pair from FFmpeg ticket 6140 produces identical PCM. It uses
+`ffprobe` for container metadata checks and `ffmpeg` for an AMR-WB
+interoperability check when those tools are installed. Pass `--bin-dir`
+to test binaries in a different directory or `--baseline-dir` to compare raw output byte-for-byte
+with an earlier build. Pass `--ffmpeg-amrwbplus /path/to/ffmpeg` to compare
+the external wrapper's decoded PCM with the native decoder on the raw and 3GP fixtures.
 
 See [Windows and native decoder arithmetic](#windows-and-native-decoder-arithmetic)
 for the PCM comparison on the FFmpeg fixture.

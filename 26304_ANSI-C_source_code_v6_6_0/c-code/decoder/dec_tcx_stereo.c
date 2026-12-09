@@ -42,7 +42,7 @@ void dtcx_stereo( float synth[], /* in/out: synth[-M..lg]           */
 	float *wm = &wm_arr[ECU_WIEN_ORD];
 	float  balance;
 	float  gain_shap[8];
-	float  rmm[ECU_WIEN_ORD + 1];
+	float  rmm[ECU_WIEN_ORD + 2];
 	float  rms[ECU_WIEN_ORD + 1];
 
 	float *h;
@@ -155,8 +155,8 @@ void dtcx_stereo( float synth[], /* in/out: synth[-M..lg]           */
 	}
 
 	if( !any_bad_frame ) {
-		/* Create rmm and rms */
-		crosscorr( wm, wm, rmm, lg, 0, ECU_WIEN_ORD + 1 );
+		/* glev_s reads autocorrelation lags from zero through the filter order. */
+		crosscorr( wm, wm, rmm, lg, 0, ECU_WIEN_ORD + 2 );
 		crosscorr( xnq, wm, rms, lg, 0, ECU_WIEN_ORD + 1 );
 		glev_s( h, rmm, rms, ECU_WIEN_ORD + 1 );
 	}

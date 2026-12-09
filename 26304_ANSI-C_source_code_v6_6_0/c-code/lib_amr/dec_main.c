@@ -142,7 +142,10 @@ Word32 D_MAIN_init( void **spd_state )
 		return ( -1 );
 	}
 	st->dtx_decSt = NULL;
-	D_DTX_init( &st->dtx_decSt, D_ROM_isf );
+	if( D_DTX_init( &st->dtx_decSt, D_ROM_isf ) != 0 ) {
+		free( st );
+		return -1;
+	}
 	D_MAIN_reset( (void *)st, 1 );
 	*spd_state = (void *)st;
 	return ( 0 );

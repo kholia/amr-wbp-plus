@@ -409,7 +409,7 @@ Word32 D_UTIL_mpy_32_16( Word16 hi, Word16 lo, Word16 n )
 	Word32 L_32;
 	L_32 = hi * n;
 	L_32 += ( lo * n ) >> 15;
-	return ( L_32 << 1 );
+	return (Word32)( (uint32_t)L_32 << 1 );
 }
 /*
  * D_UTIL_mpy_32
@@ -434,7 +434,7 @@ Word32 D_UTIL_mpy_32( Word16 hi1, Word16 lo1, Word16 hi2, Word16 lo2 )
 	L_32 = hi1 * hi2;
 	L_32 += ( hi1 * lo2 ) >> 15;
 	L_32 += ( lo1 * hi2 ) >> 15;
-	return ( L_32 << 1 );
+	return (Word32)( (uint32_t)L_32 << 1 );
 }
 /*
  * D_UTIL_saturate

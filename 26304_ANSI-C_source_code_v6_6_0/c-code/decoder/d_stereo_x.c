@@ -121,7 +121,7 @@ void decoder_stereo_x( int param[],     /* (i)	:	Codebooks indices		*/
 		float *new_right_hi = old_right_hi + L_FDEL;
 		float  old_left_hi[L_FRAME_PLUS + L_FDEL];
 		float *new_left_hi = old_left_hi + L_FDEL;
-		if( StereoNbits[StbrMode] - 4 > 300 ) {
+		if( StbrMode >= 0 && StereoNbits[StbrMode] - 4 > 300 ) {
 			st->filt_hi_pmsvq = &filt_hi_pmsvq7;
 			st->gain_hi_pmsvq = &gain_hi_pmsvq5;
 		}
