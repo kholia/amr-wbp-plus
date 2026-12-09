@@ -128,6 +128,18 @@ FFmpeg detects raw AMR-WB+ when it sees a sequence of valid transport
 frames. Use `-f amrwbplus` to select the demuxer explicitly, including for
 short clips that do not contain enough frames to identify automatically.
 
+#### Native fixed-point encoder and decoder
+
+Build the TS 26.273 fixed-point reference code with a C17 compiler and GNU
+Make. The native programs read and write raw AMR-WB and AMR-WB+ streams. The
+source archive supplies the 3GP adapter as a Windows library.
+
+```sh
+make -C 26273_ANSI-C_source_code_v6_5_0/c-code
+26273_ANSI-C_source_code_v6_5_0/c-code/decoder-fx -ff raw -if input.awb -of decoded.wav
+26273_ANSI-C_source_code_v6_5_0/c-code/encoder-fx -ff raw -mi 23 -if input.wav -of encoded.awb
+```
+
 #### Tests
 
 After building the native binaries, run the regression suite from the repository root.
