@@ -3,6 +3,6 @@ includedir=${pcfiledir}/include
 
 Name: amrwbplus
 Description: AMR-WB+ reference decoder with a 3GP storage-unit API
-Version: 1.0
+Version: 1.1
 Libs: -L${libdir} -lamrwbplus -lm
 Cflags: -I${includedir}
