@@ -42,6 +42,7 @@ class CodecTests(unittest.TestCase):
     bin_dir = CODE_DIR
     baseline_dir = None
     ffmpeg_amrwbplus = None
+    library_backend = "float"
 
     @classmethod
     def setUpClass(cls):
@@ -78,6 +79,16 @@ class CodecTests(unittest.TestCase):
         result = subprocess.run([command, *args], capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
         return result
+
+    def decode_library_reference(self, fmt, bitstream, pcm):
+        if self.library_backend == "fixed":
+            result = subprocess.run(
+                [FIXED_CODE_DIR / "decoder-fx", "-ff", fmt, "-if", bitstream, "-of", pcm],
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+        else:
+            self.run_codec("decoder", "-ff", fmt, "-if", bitstream, "-of", pcm)
 
     def encode_decode(self, source, name, *options, raw=False, bin_dir=None):
         bitstream = self.output / (f"{name}.wbp" if raw else f"{name}.3gp")
@@ -129,7 +140,7 @@ class CodecTests(unittest.TestCase):
         native = self.output / "native.wav"
         wrapped = self.output / "ffmpeg.wav"
         for bitstreams in inputs:
-            self.run_codec("decoder", "-if", bitstreams[0], "-of", native)
+            self.decode_library_reference("3gp", bitstreams[0], native)
             for bitstream in bitstreams:
                 with self.subTest(sample=bitstream.name):
                     result = subprocess.run(
@@ -178,7 +189,10 @@ class CodecTests(unittest.TestCase):
         if self.ffmpeg_amrwbplus is None:
             self.skipTest("Pass --ffmpeg-amrwbplus to exercise the raw demuxer")
         # The reference encoder cycles the transport frame index in AMR-WB mode.
-        bitstream, native = self.encode_decode(self.mono, "wb-transport", "-mi", "1", raw=True)
+        bitstream = self.output / "wb-transport.wbp"
+        native = self.output / "wb-transport.wav"
+        self.run_codec("encoder", "-mi", "1", "-ff", "raw", "-if", self.mono, "-of", bitstream)
+        self.decode_library_reference("raw", bitstream, native)
         wrapped = self.output / "wb-transport-ffmpeg.wav"
         result = subprocess.run(
             [self.ffmpeg_amrwbplus, "-v", "error", "-xerror", "-f", "amrwbplus",
@@ -317,8 +331,11 @@ if __name__ == "__main__":
     parser.add_argument("--bin-dir", type=Path, default=CODE_DIR, help="directory containing the native binaries")
     parser.add_argument("--baseline-dir", type=Path, help="directory containing an earlier native build")
     parser.add_argument("--ffmpeg-amrwbplus", type=Path, help="FFmpeg executable built with libamrwbplus")
+    parser.add_argument("--library-backend", choices=("float", "fixed"), default="float",
+                        help="arithmetic backend linked into --ffmpeg-amrwbplus")
     args, unittest_args = parser.parse_known_args()
     CodecTests.bin_dir = args.bin_dir.resolve()
+    CodecTests.library_backend = args.library_backend
     if args.baseline_dir:
         CodecTests.baseline_dir = args.baseline_dir.resolve()
     if args.ffmpeg_amrwbplus:

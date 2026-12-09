@@ -1040,7 +1040,6 @@ void D_IF_exit_fx( void *state )
 	s = (WB_dec_if_state_fx *)state;
 
 	/* free memory */
-	Close_decoder( &s->decoder_state );
+	Close_decoder( s->decoder_state );
 	free( s );
-	state = NULL;
 }

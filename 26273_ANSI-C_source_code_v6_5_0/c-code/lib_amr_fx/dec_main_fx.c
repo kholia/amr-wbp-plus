@@ -93,7 +93,10 @@ void Init_decoder( void **spd_state )
 		return;
 	}
 	st->dtx_decSt = NULL;
-	dtx_dec_init( &st->dtx_decSt, isf_init );
+	if( dtx_dec_init( &st->dtx_decSt, isf_init ) != 0 ) {
+		free( st );
+		return;
+	}
 
 	Reset_decoder( (void *)st, 1 );
 

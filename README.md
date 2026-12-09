@@ -124,6 +124,20 @@ make -j4
 ./ffmpeg -f amrwbplus -i /path/to/input.awb -c:a pcm_s16le decoded.wav
 ```
 
+Select the library's arithmetic backend at build time. The default is
+floating-point (TS 26.304). The fixed-point backend uses TS 26.273.
+
+```sh
+make -C "$amr_src" library AMRWBPLUS_BACKEND=fixed
+make -C "$ffmpeg_src/build-amrwbplus" -W libavcodec/libamrwbplus.o ffmpeg
+```
+
+Use `AMRWBPLUS_BACKEND=float` to switch back. Both builds publish
+`libamrwbplus.a` and use the same header and pkg-config module. Make keeps
+their objects separate, so switching works without a clean build. Relink
+applications after switching because the library is static. The standalone
+reference encoders and decoders use their own build targets.
+
 FFmpeg detects raw AMR-WB+ when it sees a sequence of valid transport
 frames. Use `-f amrwbplus` to select the demuxer explicitly, including for
 short clips that do not contain enough frames to identify automatically.
@@ -153,6 +167,8 @@ python3 tests/test_codec.py
 
 With the fixed-point tools built, run just their container tests with
 `python3 tests/test_codec.py FixedPoint3GPTests`.
+For a fixed-point FFmpeg build, pass `--library-backend fixed` alongside
+`--ffmpeg-amrwbplus /path/to/ffmpeg` to compare PCM with the fixed-point CLI.
 
 The suite generates its PCM inputs and covers 54 AMR-WB and AMR-WB+ 3GP
 combinations, DTX, raw decoding, and file errors. It also decodes the

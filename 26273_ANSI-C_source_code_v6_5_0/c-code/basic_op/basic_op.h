@@ -5,8 +5,15 @@
  | $Id $
  |___________________________________________________________________________|
 */
-extern Flag Overflow;
-extern Flag Carry;
+/* Independent library decoder instances can run on different threads. */
+#ifdef AMRWBPLUS_FIXED_POINT
+#define BASIC_OP_THREAD_LOCAL _Thread_local
+#else
+#define BASIC_OP_THREAD_LOCAL
+#endif
+
+extern BASIC_OP_THREAD_LOCAL Flag Overflow;
+extern BASIC_OP_THREAD_LOCAL Flag Carry;
 
 #define MAX_32 (Word32)0x7fffffffL
 #define MIN_32 (Word32)0x80000000L
